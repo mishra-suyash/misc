@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, Download, LogOut, Plus, Save, Trash2, Upload, X } from "lucide-react";
+import { Check, DatabaseBackup, Download, LogOut, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { Menu, MenuFlag, MenuItem, MessType, Store } from "@/lib/types";
+import type { DataVersion, Menu, MenuFlag, MenuItem, MessType, Store, VersionIndex } from "@/lib/types";
 
 const blankStore: Store = { messTypes: [], menus: [], flags: [] };
 const newItem = (): MenuItem => ({ id: crypto.randomUUID(), day: "Monday", meal: "Breakfast", name: "" });
@@ -13,6 +13,9 @@ export default function AdminPage() {
   const [store, setStore] = useState<Store>(blankStore);
   const [selectedMenuId, setSelectedMenuId] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [importingAll, setImportingAll] = useState(false);
+  const [switchingVersion, setSwitchingVersion] = useState(false);
+  const [versions, setVersions] = useState<VersionIndex>({ versions: [] });
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,6 +34,14 @@ export default function AdminPage() {
     setStore(data);
     setSelectedMenuId((current) => current || data.menus[0]?.id || "");
     setLoggedIn(true);
+    await loadVersions();
+  }
+
+  async function loadVersions() {
+    const response = await fetch("/api/admin/versions");
+    if (response.ok) {
+      setVersions((await response.json()) as VersionIndex);
+    }
   }
 
   async function login(event: FormEvent) {
@@ -90,6 +101,35 @@ export default function AdminPage() {
     if (response.ok) {
       event.currentTarget.reset();
       await loadState();
+    }
+  }
+
+  async function importAllCsv() {
+    setImportingAll(true);
+    const response = await fetch("/api/admin/menus/import-all", { method: "POST" });
+    setImportingAll(false);
+    if (response.ok) {
+      const data = (await response.json()) as { store: Store };
+      setStore(data.store);
+      setSelectedMenuId(data.store.menus[0]?.id || "");
+      await loadVersions();
+    }
+  }
+
+  async function selectVersion(versionId: string) {
+    if (!versionId || versionId === versions.activeVersionId) return;
+    setSwitchingVersion(true);
+    const response = await fetch("/api/admin/versions", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ versionId })
+    });
+    setSwitchingVersion(false);
+    if (response.ok) {
+      const data = (await response.json()) as { store: Store };
+      setStore(data.store);
+      setSelectedMenuId(data.store.menus[0]?.id || "");
+      await loadVersions();
     }
   }
 
@@ -181,6 +221,25 @@ export default function AdminPage() {
               </button>
             </form>
             <p className="meta">CSV columns: day, meal, item, notes. Optional: title, messTypeId, diet, week.</p>
+          </section>
+
+          <section className="panel stack">
+            <h2>Data Versions</h2>
+            <label className="field">
+              <span>Active Version</span>
+              <select value={versions.activeVersionId || ""} onChange={(event) => selectVersion(event.target.value)} disabled={switchingVersion || !versions.versions.length}>
+                <option value="">Current unsaved data</option>
+                {versions.versions.map((version) => (
+                  <option value={version.id} key={version.id}>
+                    {version.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="button primary" onClick={importAllCsv} disabled={importingAll}>
+              <DatabaseBackup size={16} /> {importingAll ? "Importing..." : "Import all CSVs"}
+            </button>
+            <VersionSummary version={versions.versions.find((version) => version.id === versions.activeVersionId)} />
           </section>
         </aside>
 
@@ -332,5 +391,17 @@ function MenuEditor({
         </button>
       </div>
     </div>
+  );
+}
+
+function VersionSummary({ version }: { version?: DataVersion }) {
+  if (!version) {
+    return <p className="meta">No saved version is active yet.</p>;
+  }
+
+  return (
+    <p className="meta">
+      {version.menuCount} menus / {version.itemCount} items / {version.source}
+    </p>
   );
 }

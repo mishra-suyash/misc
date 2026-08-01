@@ -46,4 +46,19 @@ export type Store = {
   flags: MenuFlag[];
 };
 
+export type DataVersion = {
+  id: string;
+  label: string;
+  createdAt: string;
+  source: string;
+  menuCount: number;
+  itemCount: number;
+  filename: string;
+};
+
+export type VersionIndex = {
+  activeVersionId?: string;
+  versions: DataVersion[];
+};
+
 export type CsvRow = Record<string, string>;
